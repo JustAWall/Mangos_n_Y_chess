@@ -2,6 +2,4 @@
 
 # УСТАНОВКА 
 
-#git clone https://github.com/JustAWall/Mangos_n_Y_chess.git
-потом cd Mangos_n_Y_chess
-и pi install -r requirements.txt
+#*git clone https://github.com/JustAWall/Mangos_n_Y_chess.git*, *cd Mangos_n_Y_chess* и *pi install -r requirements.txt*
