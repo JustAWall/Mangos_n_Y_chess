@@ -94,3 +94,77 @@ def cmd_calibrate(args) -> int:
         return 0
     finally:
         cap.release()
+
+def cmd_play(args) -> int:
+    """Цикл игры: снимок -> вердикт."""
+    cap = open_camera(args.camera)
+    vision = BoardVision(args.calib, args.ref)
+    referee = Referee(args.fen)
+
+    print("Команды: Enter — проверить ход, u — отменить ход,")
+    print("         r — сброс партии, q — выход.")
+    try:
+        while True:
+            try:
+                cmd = input("> ").strip().lower()
+            except EOFError:
+                return 0
+
+            if cmd in ("q", "quit", "exit"):
+                return 0
+
+            if cmd in ("r", "reset"):
+                referee.reset()
+                print("Партия сброшена в начальную позицию.")
+                continue
+
+            if cmd in ("u", "undo"):
+                print("Ход отменён." if referee.undo() else "Отменять нечего.")
+                continue
+
+            if cmd not in ("", "p", "check"):
+                print("Неизвестная команда. Enter — проверка, u, r, q.")
+                continue
+
+            try:
+                grid = vision.read_grid(grab_frame(cap))
+            except RuntimeError as exc:
+                print(f"{exc}")
+                continue
+
+            if not report_unknowns(vision, grid):
+                continue
+
+            verdict = referee.observe(BoardVision.grid_to_fen(grid))
+            print(verdict.message)
+            if verdict.san:
+                print(f"   ход: {verdict.san}")
+    except KeyboardInterrupt:
+        print()
+        return 0
+    finally:
+        cap.release()
+
+
+def cmd_check(args) -> int:
+    """Разовая проверка позиции по сохранённому фото."""
+
+    img = cv2.imread(args.image)
+    if img is None:
+        print(f"Не удалось прочитать изображение: {args.image}")
+        return 1
+
+    vision = BoardVision(args.calib, args.ref)
+    grid = vision.read_grid(img)
+
+    print("Распознанная доска:")
+    for row in grid:
+        print("  " + " ".join(row))
+
+    if not report_unknowns(vision, grid):
+        return 2
+
+    referee = Referee(args.fen)
+    verdict = referee.observe(BoardVision.grid_to_fen(grid))
+    print(verdict.message)
+    return 0 if verdict.status == "legal" else 3
