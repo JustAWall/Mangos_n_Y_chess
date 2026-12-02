@@ -48,7 +48,7 @@ def report_unknowns(vision: BoardVision, grid) -> bool:
     """Проверить, что все клетки распознаны.
 
     Возвращает True, если доска распознана полностью.
-    Если есть '?' — печатает список клеток и возвращает False:
+    Если есть ? — печатает список клеток и возвращает False:
     проверку нужно отменить, ручного ввода фигур здесь нет.
     """
     cells = vision.unknowns(grid)
@@ -56,7 +56,41 @@ def report_unknowns(vision: BoardVision, grid) -> bool:
         return True
 
     shown = ", ".join(cells[:12]) + (" ..." if len(cells) > 12 else "")
-    print(f"❔ Не удалось распознать {len(cells)} клетки: {shown}")
+    print(f"? Не удалось распознать {len(cells)} клетки: {shown}")
     print("   Проверка отменена. Поправьте свет, метки ArUco или калибровку")
     print("   и повторите снимок.")
     return False
+
+# команды
+
+def cmd_selftest(args) -> int:
+    """Прогнать тест шахматной логики"""
+    path = Path(__file__).with_name("chess_rules.py")
+    if not path.exists():
+        print(f"Файл не найден: {path}")
+        return 1
+    return subprocess.call([sys.executable, str(path)])
+
+
+def cmd_calibrate(args) -> int:
+    """Калибровка: 4 угла доски."""
+    cap = open_camera(args.camera)
+    vision = BoardVision(args.calib, args.ref)
+    try:
+        if not args.empty:
+            frame = grab_frame(cap)
+            points = BoardVision.click_corners(frame)
+            if len(points) != 4:
+                print("Калибровка отменена: нужно отметить ровно 4 угла.")
+                return 1
+            vision.save_calibration(points)
+            print(f"Углы доски сохранены в {args.calib}")
+
+        print("Уберите все фигуры с доски и нажмите Enter...")
+        input()
+        warped = vision.warp(grab_frame(cap))
+        vision.save_empty_reference(warped)
+        print(f"Эталон пустой доски сохранён в {args.ref}")
+        return 0
+    finally:
+        cap.release()
