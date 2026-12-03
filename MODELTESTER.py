@@ -17,7 +17,6 @@ def main() -> None:
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--height", type=int, default=720)
     ap.add_argument("--smooth", type=float, default=0.6)
-    ap.add_argument("--min-conf", type=float, default=0.55)
     ap.add_argument("--roi-scale", type=float, default=0.70)
     args = ap.parse_args()
 
@@ -69,12 +68,8 @@ def main() -> None:
         if probs is not None:
             conf, idx = torch.max(probs, dim=0)
             cls = classes[idx.item()]
-            if conf.item() < args.min_conf:
-                text = f"не уверен  {conf.item() * 100:.0f}%"
-                color = (0, 165, 255)
-            else:
-                text = f"{ru_label(cls)}  {conf.item() * 100:.0f}%"
-                color = (0, 255, 0)
+            text = f"{ru_label(cls)}  {conf.item() * 100:.0f}%"
+            color = (0, 255, 0)
             cv2.putText(
                 view, text, (20, 48),
                 cv2.FONT_HERSHEY_SIMPLEX, 1.1, color, 2, cv2.LINE_AA,
