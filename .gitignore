@@ -4,3 +4,8 @@
 *.msg
 *email*
 *mail*
+
+dataset/
+__pycache__/
+*.pyc
+ml/calibration/
