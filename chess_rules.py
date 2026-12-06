@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import chess
 
+@dataclass
 class Verdict:
     status: str
     message: str
@@ -129,7 +130,7 @@ class Referee:
         return res
 
     @staticmethod
-    def _pseudo(self, board: chess.Board) -> list[chess.Move]:
+    def _pseudo(board: chess.Board) -> list[chess.Move]:
         moves = list(board.generate_pseudo_legal_moves()) + _castle_attempts(board)
         # Превращение пешки
         extra = []
