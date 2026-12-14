@@ -35,6 +35,15 @@ HERE = Path(__file__).resolve().parent
 DEFAULT_CALIB = HERE / "calibration" / "corners.json"
 DEFAULT_REF = HERE / "calibration" / "empty.png"
 
+YOLO_SYMBOL = {
+    "wP": "P", "wN": "N", "wB": "B", "wR": "R", "wQ": "Q", "wK": "K",
+    "bP": "p", "bN": "n", "bB": "b", "bR": "r", "bQ": "q", "bK": "k",
+}
+PIECE_NAMES = {
+    "P": "pawn", "N": "knight", "B": "bishop",
+    "R": "rook", "Q": "queen", "K": "king",
+}
+
 
 def order_corners(points) -> np.ndarray:
     pts = np.array(points, dtype=np.float32)
@@ -88,56 +97,88 @@ def _quad_checker_score(frame, quad, size: int = 200) -> float:
     return float(abs(meds[parity == 0].mean() - meds[parity == 1].mean()))
 
 
-def find_field_quad(frame):
+def _field_masks(frame):
+    g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    g = cv2.GaussianBlur(g, (5, 5), 0)
+    v = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)[:, :, 2]
+    yield (v < 70).astype(np.uint8)
+    yield cv2.adaptiveThreshold(
+        g, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 51, 10
+    )
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     h = hsv[:, :, 0].astype(int)
     s = hsv[:, :, 1].astype(int)
+    for s_min in (70, 50, 90):
+        yield ((h >= 100) & (h <= 135) & (s >= s_min)).astype(np.uint8)
+
+
+def _quad_from_blob(frame, mask):
+    fh, fw = frame.shape[:2]
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+    quads = []
+    for i in range(1, n):
+        x, y, w, hh, area = stats[i]
+        if w < 0.25 * fw or hh < 0.25 * fh:
+            continue
+        if w >= 0.92 * fw and hh >= 0.92 * fh:
+            continue
+        pts = np.column_stack(np.where(labels == i))[:, ::-1].astype(np.float32)
+        hull = cv2.convexHull(pts)
+        peri = cv2.arcLength(hull, True)
+        for eps in np.arange(0.01, 0.12, 0.01):
+            ap = cv2.approxPolyDP(hull, eps * peri, True)
+            if len(ap) == 4:
+                quads.append(ap.reshape(-1, 2).astype(np.float32))
+                break
+        quads.append(cv2.boxPoints(cv2.minAreaRect(pts)).astype(np.float32))
+        quads.append(
+            np.array(
+                [[x, y], [x + w, y], [x + w, y + hh], [x, y + hh]],
+                dtype=np.float32,
+            )
+        )
+    return quads
+
+
+def _drop_border_components(frame, mask):
+    fh, fw = frame.shape[:2]
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+    out = np.zeros_like(mask)
+    for i in range(1, n):
+        x, y, w, hh, area = stats[i]
+        if x <= 2 or y <= 2 or x + w >= fw - 2 or y + hh >= fh - 2:
+            continue
+        out[labels == i] = 255
+    return out
+
+
+def find_field_quad(frame):
     best_score = -1.0
     best_quad = None
-    for s_min in (70, 50, 90):
-        mask = ((h >= 100) & (h <= 135) & (s >= s_min)).astype(np.uint8)
-        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
-        n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
-        for i in range(1, n):
-            x, y, w, hh, area = stats[i]
-            if y < 100 or w < 600 or hh < 150 or (y + hh) < 400:
-                continue
-            pts = np.column_stack(np.where(labels == i))[:, ::-1].astype(np.float32)
-            quad = None
-            hull = cv2.convexHull(pts)
-            peri = cv2.arcLength(hull, True)
-            for eps in np.arange(0.01, 0.08, 0.005):
-                ap = cv2.approxPolyDP(hull, eps * peri, True)
-                if len(ap) == 4:
-                    cand = ap.reshape(-1, 2).astype(np.float32)
-                    if _quad_checker_score(frame, cand) >= 60:
-                        quad = cand
-                    break
-            if quad is None:
-                ss = pts.sum(axis=1)
-                dd = pts[:, 0] - pts[:, 1]
-                quad = np.array(
-                    [
-                        pts[np.argmin(ss)],
-                        pts[np.argmax(dd)],
-                        pts[np.argmax(ss)],
-                        pts[np.argmin(dd)],
-                    ],
-                    dtype=np.float32,
-                )
+    for mask in _field_masks(frame):
+        mask = _drop_border_components(frame, mask)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((25, 25), np.uint8))
+        for quad in _quad_from_blob(frame, mask):
             score = _quad_checker_score(frame, quad)
             if score > best_score:
                 best_score = score
                 best_quad = quad
     if best_quad is None or best_score < 40:
         return None
-    return best_quad
+    return _order_pts(best_quad)
 
 
 def find_board_homography(frame, size: int):
-    quad = find_field_quad(frame)
+    scale = 1.0
+    work = frame
+    max_side = max(frame.shape[:2])
+    if max_side > 900:
+        scale = 900.0 / max_side
+        work = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    quad = find_field_quad(work)
     if quad is None:
         return None
+    quad = quad / scale
     dst = np.array(
         [[0, 0], [size - 1, 0], [size - 1, size - 1], [0, size - 1]],
         dtype=np.float32,
@@ -159,6 +200,8 @@ class BoardVision:
         min_conf: float = 0.45,
         diff_thr: int = 35,
         piece_thr: float = 55.0,
+        yolo_path: str | Path | None = None,
+        yolo_conf: float = 0.30,
     ):
         self.calib_path = Path(calib_path)
         self.ref_path = Path(ref_path)
@@ -168,6 +211,10 @@ class BoardVision:
         self.min_conf = min_conf
         self.diff_thr = diff_thr
         self.piece_thr = piece_thr
+        self.yolo_path = Path(yolo_path) if yolo_path else (HERE / "ml" / "chess_yolo.pt")
+        self.yolo_conf = yolo_conf
+        self._yolo = None
+        self._yolo_names = None
         self.corners: np.ndarray | None = None
         self.homography: np.ndarray | None = None
         self._cached_H: np.ndarray | None = None
@@ -196,6 +243,21 @@ class BoardVision:
         self._model, self._classes, self._tf = load_model(
             self.model_path, self._device
         )
+
+    def _ensure_yolo(self) -> bool:
+        if self._yolo is not None:
+            return True
+        if not self.yolo_path.exists():
+            return False
+        try:
+            from ultralytics import YOLO
+
+            self._yolo = YOLO(str(self.yolo_path))
+            self._yolo_names = self._yolo.names
+        except Exception:
+            self._yolo = None
+            return False
+        return True
 
     @staticmethod
     def click_corners(frame) -> list[tuple[int, int]]:
@@ -350,7 +412,35 @@ class BoardVision:
         cls = self._classes[idx.item()]
         return CLASS_TO_SYMBOL.get(cls), ru_label(cls), conf.item()
 
+    def _yolo_detect(self, warped):
+        res = self._yolo.predict(
+            warped, conf=self.yolo_conf, imgsz=640,
+            agnostic_nms=True, verbose=False,
+        )[0]
+        h, w = warped.shape[:2]
+        cell_x = w / 8.0
+        cell_y = h / 8.0
+        best = {}
+        for b in res.boxes:
+            conf = float(b.conf)
+            name = self._yolo_names[int(b.cls)]
+            if name == "Hand":
+                continue
+            x1, y1, x2, y2 = b.xyxy[0].tolist()
+            cx = (x1 + x2) / 2.0 / cell_x
+            cy = (y1 + y2) / 2.0 / cell_y
+            c = min(7, max(0, int(cx)))
+            r = min(7, max(0, int(cy)))
+            key = (r, c)
+            if key not in best or conf > best[key][0]:
+                best[key] = (conf, name, (x1, y1, x2, y2))
+        return best
+
     def recognize_warped(self, warped, orient: int = 0, frame=None, homography=None):
+        if self._ensure_yolo():
+            return self._recognize_warped_yolo(
+                warped, orient=orient, frame=frame, homography=homography
+            )
         self._ensure_model()
         grid: list[list[str]] = [["."] * 8 for _ in range(8)]
         detections = []
@@ -369,6 +459,37 @@ class BoardVision:
         sym, label, conf = self._classify(crop)
         grid[r][c] = sym
         detections.append((bbox[0], bbox[1], bbox[2], bbox[3], label, conf))
+        return grid, detections
+
+    def _recognize_warped_yolo(self, warped, orient=0, frame=None, homography=None):
+        grid: list[list[str]] = [["."] * 8 for _ in range(8)]
+        detections = []
+        best = self._yolo_detect(warped)
+        inv = np.linalg.inv(homography) if (
+            frame is not None and homography is not None
+        ) else None
+        for (r, c), (conf, name, (x1, y1, x2, y2)) in best.items():
+            sym = YOLO_SYMBOL.get(name)
+            if sym is None:
+                continue
+            grid[r][c] = sym
+            if inv is not None:
+                pts = np.array(
+                    [[x1, y1], [x2, y1], [x2, y2], [x1, y2]], np.float32
+                ).reshape(-1, 1, 2)
+                orig = cv2.perspectiveTransform(pts, inv).reshape(-1, 2)
+                fh, fw = frame.shape[:2]
+                ox0 = int(max(0, np.floor(orig[:, 0].min())))
+                oy0 = int(max(0, np.floor(orig[:, 1].min())))
+                ox1 = int(min(fw, np.ceil(orig[:, 0].max())))
+                oy1 = int(min(fh, np.ceil(orig[:, 1].max())))
+                bbox = (ox0, oy0, ox1, oy1)
+            else:
+                bbox = (int(x1), int(y1), int(x2), int(y2))
+            label = ru_label(
+                ("white_" if name[0] == "w" else "black_") + PIECE_NAMES[name[1]]
+            )
+            detections.append((bbox[0], bbox[1], bbox[2], bbox[3], label, conf))
         return grid, detections
 
     def recognize(self, frame, orient: int = 0):

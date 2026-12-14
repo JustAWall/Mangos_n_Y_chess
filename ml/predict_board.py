@@ -1,7 +1,7 @@
 """Распознавание фигур на доске + проверка легальности ходов.
 
 Требует калибровки (камера/доска неподвижны):
-    QT_QPA_PLATFORM=xcb .venv/bin/python -m ml.calibrate
+    QT_QPA_PLATFORM=xcb .venv/bin/python app.py calibrate
 
 Логика:
     - кадр выпрямляется в вид сверху по 4 углам из калибровки;
@@ -58,8 +58,7 @@ def load_calibration():
     ep = CALIB_DIR / "empty.png"
     if not cj.exists() or not ep.exists():
         raise SystemExit(
-            "Нет калибровки. Сначала: QT_QPA_PLATFORM=xcb "
-            ".venv/bin/python -m ml.calibrate"
+            "Нет калибровки. Сначала: python app.py calibrate"
         )
     data = json.loads(cj.read_text(encoding="utf-8"))
     corners = np.array(data["corners"], dtype=np.float32)

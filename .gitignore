@@ -9,3 +9,16 @@ dataset/
 __pycache__/
 *.pyc
 ml/calibration/
+
+# large data / training artefacts (not needed to run the referee)
+videos/
+chess_position/
+top_dataset/
+top_dataset_cell/
+ml/chess_yolo.pt
+ml/model_top*.pt
+ml/model_cells.pt
+DEMO_SCENARIO.py
+*.mp4
+mt_board.json
+mt_empty.png

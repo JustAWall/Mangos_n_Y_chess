@@ -101,8 +101,8 @@ def main() -> None:
         ]
     if not samples:
         raise SystemExit(
-            f"В {args.dataset} нет снимков. Сначала наснимай: "
-            ".venv/bin/python -m ml.capture"
+            f"В {args.dataset} нет снимков — положи туда фото клеток "
+            "(по одной фигуре на кадр) перед обучением."
         )
 
 

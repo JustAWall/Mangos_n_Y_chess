@@ -178,10 +178,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command")
 
     def add_common(sp):
-        sp.add_argument("--calib", default="calib.json",
-                        help="файл с 4 углами доски (по умолчанию calib.json)")
-        sp.add_argument("--ref", default="empty_ref.json",
-                        help="эталон пустой доски (по умолчанию empty_ref.json)")
+        sp.add_argument("--calib", default="calibration/corners.json",
+                        help="файл с 4 углами доски (по умолчанию "
+                             "calibration/corners.json)")
+        sp.add_argument("--ref", default="calibration/empty.png",
+                        help="эталон пустой доски (по умолчанию "
+                             "calibration/empty.png)")
         sp.add_argument("--fen", default=chess.STARTING_FEN,
                         help="стартовая позиция в FEN")
         sp.add_argument("--camera", type=int, default=0,
@@ -193,8 +195,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("calibrate", help="калибровка доски")
     sp.add_argument("--empty", action="store_true",
                     help="только переснять пустую доску, углы не менять")
-    sp.add_argument("--calib", default="calib.json")
-    sp.add_argument("--ref", default="empty_ref.json")
+    sp.add_argument("--calib", default="calibration/corners.json")
+    sp.add_argument("--ref", default="calibration/empty.png")
     sp.add_argument("--camera", type=int, default=0)
     sp.set_defaults(func=cmd_calibrate)
 
