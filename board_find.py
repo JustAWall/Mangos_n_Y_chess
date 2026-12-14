@@ -236,17 +236,58 @@ def _refine_box(g):
     return l, t, r, b
 
 
+def _comb_scores(prof, step):
+    """For one step, return (starts, scores) where scores[i] is the sum of the
+    profile at the 9 comb positions start_i + k*step (k = 0..8). Vectorised."""
+    n = len(prof)
+    span = 8 * step
+    m = n - span
+    if m <= 0:
+        return None, None
+    idx = np.arange(m)[:, None] + (np.arange(9) * step)[None, :]
+    idx = np.clip(idx, 0, n - 1)
+    scores = prof[idx].sum(axis=1)
+    return np.arange(m), scores
+
+
+def _square_grid(g):
+    """Find an 8x8 grid whose vertical + horizontal border lines land on strong
+    image gradients. The paper warp is not perfectly square, so fit each axis
+    independently (its own origin and step). Returns (x0, y0, sx, sy) or None."""
+    H, W = g.shape[:2]
+    vp, hp = _line_profiles(g)
+
+    def fit(prof, lo, hi, n):
+        prof = prof / (prof.max() + 1e-6)
+        best = None
+        for step in range(lo, hi):
+            starts, scores = _comb_scores(prof, step)
+            if starts is None:
+                continue
+            i = int(np.argmax(scores))
+            if best is None or scores[i] > best[0]:
+                best = (float(scores[i]), int(starts[i]), step)
+        return best
+
+    fx = fit(vp, 56, 84, W)
+    fy = fit(hp, 56, 84, H)
+    if fx is None or fy is None:
+        return None
+    return fx[1], fy[1], fx[2], fy[2]
+
+
 def inner_grid(g640):
     """Return the inner 8x8 playing box (l, t, r, b) in paper-warp pixels."""
-    box = _refine_box(g640)
-    if box is None:
-        return None
-    l, t, r, b = box
     H, W = g640.shape[:2]
-    # reject degenerate boxes; fall back to a small inset of the whole paper
-    if (r - l) < 0.60 * W or (b - t) < 0.60 * H:
-        return None
-    return l, t, r, b
+    sg = _square_grid(g640)
+    if sg is not None:
+        x0, y0, sx, sy = sg
+        r, b = x0 + 8 * sx, y0 + 8 * sy
+        if 0 <= x0 and 0 <= y0 and r <= W and b <= H:
+            # sanity: the field should cover a good chunk of the paper
+            if (r - x0) >= 0.55 * W and (b - y0) >= 0.55 * H:
+                return (float(x0), float(y0), float(r), float(b))
+    return _refine_box(g640)
 
 
 # ---------------------------------------------------------------- orientation

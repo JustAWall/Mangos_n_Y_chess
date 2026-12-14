@@ -224,16 +224,20 @@ class State:
 
 
 def compose(frame, state, panel_w=540):
-    h = 540
-    # Left panel: after a SPACE press, briefly freeze the exact captured frame
-    # (with a SNAPSHOT tag) so it mirrors the offline demo; then return to the
-    # live feed so the player can line up the next move.
+    """Camera (left) + referee board (right). Below both panels there is a
+    tall status strip so the accepted / rejected move is always readable —
+    previously the status text was drawn below the 540px canvas and clipped."""
+    board_px = panel_w                      # square board occupies this
+    strip_h = 150                          # status strip under both panels
+    h = board_px + strip_h
+    # ---- left panel: live feed, or the frozen SPACE frame for a moment ----
     show_snap = state.last_snapshot is not None and state.hold > 0
     left_src = state.last_snapshot if show_snap else frame
-    left = cv2.resize(left_src, (int(left_src.shape[1] * h / left_src.shape[0]), h))
+    lw = int(left_src.shape[1] * board_px / left_src.shape[0])
+    left = cv2.resize(left_src, (lw, board_px))
     if state.quad is not None:
-        sx = left.shape[1] / left_src.shape[1]
-        sy = left.shape[0] / left_src.shape[0]
+        sx = lw / left_src.shape[1]
+        sy = board_px / left_src.shape[0]
         pts = (np.asarray(state.quad) * [sx, sy]).astype(np.int32)
         cv2.polylines(left, [pts], True, (0, 220, 0), 2)
     if show_snap:
@@ -243,24 +247,38 @@ def compose(frame, state, panel_w=540):
                       (14 + tw, left.shape[0] - 6), (0, 0, 0), -1)
         cv2.putText(left, label, (10, left.shape[0] - 12),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
-    board_img = draw_board(state.board.fen(), panel_w,
+    # ---- right panel: referee board ----
+    board_img = draw_board(state.board.fen(), board_px,
                            highlight=([state.last.from_square, state.last.to_square]
                                       if state.last else None))
-    right = np.zeros((h, panel_w, 3), np.uint8)
-    right[:panel_w] = board_img
-    tex = [
-        ("LIVE referee", (200, 255, 200)),
-        (" ".join(state.sanlist[-6:]), (255, 255, 255)),
-        ("", (0, 0, 0)),
-        ("status:", (200, 200, 255)),
-        (state.status[:44], (0, 255, 255)),
-        ("SPACE=snap  U=undo  R=reset  Q=quit", (180, 180, 180)),
-    ]
-    y = panel_w + 28
-    for txt, col in tex:
-        cv2.putText(right, txt, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2)
-        y += 28
-    return np.hstack([left, right])
+    right = np.zeros((board_px, panel_w, 3), np.uint8)
+    right[:board_px] = board_img
+    # ---- shared status strip under both panels ----
+    canvas = np.zeros((h, left.shape[1] + panel_w, 3), np.uint8)
+    canvas[:board_px, :left.shape[1]] = left
+    canvas[:board_px, left.shape[1]:] = right
+    strip = canvas[board_px:]
+    # decide the verdict line + colour
+    st = state.status or ""
+    if st.startswith("no move") or st.startswith("weak") or st.startswith("none"):
+        verdict, vcol = "ХОД НЕ ПРИНЯТ", (0, 80, 255)
+    elif st.startswith("rejected"):
+        verdict, vcol = "ХОД НЕЛЕГАЛЬНЫЙ", (0, 80, 255)
+    elif st.startswith("baseline"):
+        verdict, vcol = "СТАРТОВАЯ ПОЗИЦИЯ", (255, 200, 0)
+    elif st.startswith("undo") or st.startswith("reset"):
+        verdict, vcol = st.upper(), (255, 200, 0)
+    else:
+        verdict, vcol = "ХОД ПРИНЯТ", (0, 220, 0)
+    cv2.putText(strip, verdict, (14, 38), cv2.FONT_HERSHEY_SIMPLEX, 1.0, vcol, 3)
+    hist = " ".join(state.sanlist[-8:]) or "—"
+    cv2.putText(strip, hist, (14, 78), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                (255, 255, 255), 2)
+    cv2.putText(strip, st[:60], (14, 112), cv2.FONT_HERSHEY_SIMPLEX, 0.55,
+                (180, 220, 255), 1)
+    cv2.putText(strip, "SPACE=snap  U=undo  R=reset  Q=quit", (14, 140),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (160, 160, 160), 1)
+    return canvas
 
 
 def grab_board(frame, state, rot=None):
@@ -312,9 +330,8 @@ def main():
         ti = 0
         idx = 0
         snapshots = 0
-        if args.out:
-            writer = cv2.VideoWriter(args.out, cv2.VideoWriter_fourcc(*'mp4v'),
-                                     fps, (960 + 540, 540))
+        writer = None
+        writer_size = None
         while True:
             ok, frame = cap.read()
             if not ok:
@@ -334,11 +351,17 @@ def main():
                         state.snapshot(g)
                         snapshots += 1
                     ti += 1
-            if writer is not None and state.H is not None:
+            if args.out and state.H is not None:
                 canvas = compose(frame, state)
+                if writer is None:
+                    writer_size = (canvas.shape[1], canvas.shape[0])
+                    writer = cv2.VideoWriter(
+                        args.out, cv2.VideoWriter_fourcc(*'mp4v'),
+                        fps, writer_size)
                 cv2.putText(canvas, f"t={t:5.1f}s", (10, 30),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
-                writer.write(canvas)
+                if (canvas.shape[1], canvas.shape[0]) == writer_size:
+                    writer.write(canvas)
             if not args.no_window and state.H is not None:
                 cv2.imshow("LIVE referee", compose(frame, state))
                 if cv2.waitKey(1) & 0xFF in (27, ord('q')):
