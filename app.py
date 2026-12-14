@@ -2,14 +2,19 @@
 
 Точка входа. Собирает вместе:
   chess_rules.Referee       - проверка легальности хода
-  board_vision.BoardVision  - камера/фото -> расстановка
+  board_vision.BoardVision  - камера/фото -> расстановка (CNN, точный режим)
+  LIVE_OCC                  - живой рефeree по занятости клеток (окно)
+
 Команды:
   python app.py selftest
   python app.py calibrate  - кликнуть 4 угла + снять пустую доску
   python app.py calibrate --empty - только переснять пустую доску
-  python app.py play  [--fen FEN] [--camera 0]
+  python app.py play  [--camera 0]        - ЖИВОЙ режим (окно, как в демо)
+  python app.py play --cnn [--fen FEN]    - старый консольный режим (CNN)
   python app.py check --image photo.jpg [--fen FEN]
-В игре: Enter - проверить ход, u - отменить ход, r - сброс, q - выход.
+
+Живой режим: ПРОБЕЛ — снимок (первый = базовая позиция), U — отмена,
+R — сброс, Q/ESC — выход.
 """
 from __future__ import annotations
 import argparse
@@ -96,7 +101,14 @@ def cmd_calibrate(args) -> int:
         cap.release()
 
 def cmd_play(args) -> int:
-    """Цикл игры: снимок -> вердикт."""
+    """Живой режим по умолчанию — окно OCC (камера + доска + статус).
+
+    `--cnn` сохраняет старый консольный путь через нейросеть (BoardVision)."""
+    if not getattr(args, "cnn", False):
+        import LIVE_OCC
+        return LIVE_OCC.run_live(args.camera, seed=args.seed or "",
+                                 window=not getattr(args, "no_window", False))
+    # --- старый CNN-путь (консоль): снимок -> FEN -> Referee ---
     cap = open_camera(args.camera)
     vision = BoardVision(args.calib, args.ref)
     referee = Referee(args.fen)
@@ -200,8 +212,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--camera", type=int, default=0)
     sp.set_defaults(func=cmd_calibrate)
 
-    sp = sub.add_parser("play", help="игра: снимок и проверка хода")
+    sp = sub.add_parser("play", help="живой режим: окно, камера + доска")
     add_common(sp)
+    sp.add_argument("--cnn", action="store_true",
+                    help="старый консольный режим через нейросеть (FEN)")
+    sp.add_argument("--seed", default="",
+                    help="стартовые ходы UCI через пробел (живой режим)")
+    sp.add_argument("--no-window", action="store_true",
+                    help="без окна (для тестов живого режима)")
     sp.set_defaults(func=cmd_play)
 
     sp = sub.add_parser("check", help="разовая проверка по фото")

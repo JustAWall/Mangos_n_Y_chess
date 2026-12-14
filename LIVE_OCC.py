@@ -308,17 +308,8 @@ def snapshot_median(cap, state, n=7):
     return np.median(np.stack(acc), axis=0).astype(np.float32)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--cam", default="0")
-    ap.add_argument("--src", default="", help="video file -> simulation mode")
-    ap.add_argument("--times", default="", help="comma-separated snapshot times (sim mode)")
-    ap.add_argument("--rot", type=int, default=-1, help="force orientation 0..3 (-1 auto)")
-    ap.add_argument("--no-window", action="store_true")
-    ap.add_argument("--seed", default="", help="space-separated UCI moves to initialise referee")
-    ap.add_argument("--out", default="", help="optional annotated output video")
-    args = ap.parse_args()
-
+def run_sim(args):
+    """Headless replay of a recording (--src video --times ...)."""
     state = State()
     forced_rot = None if args.rot < 0 else args.rot
     writer = None
@@ -373,39 +364,70 @@ def main():
         print("snapshots:", snapshots)
         print("moves:", " ".join(state.sanlist))
         print("FEN:", state.board.fen())
-        return
 
-    cam = args.cam if str(args.cam).startswith("/") else int(args.cam)
+
+def run_live(cam=0, rot=-1, seed="", window=True):
+    """Interactive live referee: camera -> board detection -> SPACE snapshots.
+
+    `cam` may be an int index or a path string. `window=False` runs headless
+    (useful for tests). Returns 0 when the user quits."""
+    state = State()
+    forced_rot = None if rot < 0 else rot
+    cam = cam if isinstance(cam, str) and cam.startswith("/") else int(cam)
     cap = cv2.VideoCapture(cam)
+    if not cap.isOpened():
+        print(f"Не удалось открыть камеру {cam}.")
+        return 1
     print("SPACE=snapshot  U=undo  R=reset  Q/ESC=quit")
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        if state.H is None:
-            grab_board(frame, state, forced_rot)
-        key = cv2.waitKey(1) & 0xFF
-        if key == ord(' ') and state.H is not None:
-            g = snapshot_median(cap, state)
-            if g is not None:
-                if state.prev_occ is None:
-                    for u in args.seed.split():
-                        state.board.push_uci(u)
-                state.last_snapshot = frame.copy()
-                state.hold = 25
-                state.snapshot(g)
-        elif key in (ord('u'), ord('U')):
-            state.undo()
-        elif key in (ord('r'), ord('R')):
-            state.reset()
-        elif key in (27, ord('q'), ord('Q')):
-            break
-        cv2.imshow("LIVE referee", compose(frame, state))
-        if state.hold > 0:
-            state.hold -= 1
-    cap.release()
-    cv2.destroyAllWindows()
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if state.H is None:
+                grab_board(frame, state, forced_rot)
+            key = cv2.waitKey(1) & 0xFF if window else 255
+            if key == ord(' ') and state.H is not None:
+                g = snapshot_median(cap, state)
+                if g is not None:
+                    if state.prev_occ is None:
+                        for u in seed.split() if seed else []:
+                            state.board.push_uci(u)
+                    state.last_snapshot = frame.copy()
+                    state.hold = 25
+                    state.snapshot(g)
+            elif key in (ord('u'), ord('U')):
+                state.undo()
+            elif key in (ord('r'), ord('R')):
+                state.reset()
+            elif key in (27, ord('q'), ord('Q')):
+                break
+            if window:
+                cv2.imshow("LIVE referee", compose(frame, state))
+            if state.hold > 0:
+                state.hold -= 1
+    finally:
+        cap.release()
+        if window:
+            cv2.destroyAllWindows()
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cam", default="0")
+    ap.add_argument("--src", default="", help="video file -> simulation mode")
+    ap.add_argument("--times", default="", help="comma-separated snapshot times (sim mode)")
+    ap.add_argument("--rot", type=int, default=-1, help="force orientation 0..3 (-1 auto)")
+    ap.add_argument("--no-window", action="store_true")
+    ap.add_argument("--seed", default="", help="space-separated UCI moves to initialise referee")
+    ap.add_argument("--out", default="", help="optional annotated output video")
+    args = ap.parse_args()
+    if args.src:
+        run_sim(args)
+        return 0
+    return run_live(args.cam, args.rot, args.seed, window=not args.no_window)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
