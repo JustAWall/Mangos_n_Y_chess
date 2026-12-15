@@ -163,16 +163,16 @@ text(s, 0.95, 3.7, 5.3, 0.5, ["pip install -r requirements.txt"],
      size=15, color=WHITE, bold=True)
 text(s, 0.8, 4.45, 5.6, 0.5, ["3.  Запуск судьи"], size=19, bold=True, color=TEAL_D)
 card(s, 0.8, 4.92, 5.5, 0.62, fill=NAVY)
-text(s, 0.95, 5.0, 5.3, 0.5, ["python LIVE_OCC.py"],
+text(s, 0.95, 5.0, 5.3, 0.5, ["python app.py"],
      size=15, color=WHITE, bold=True)
 text(s, 0.8, 5.65, 5.6, 0.9, [
-    ("Если камера не первая:  python LIVE_OCC.py --cam 1",
+    ("Если камера не первая:  python app.py --cam 1",
      {"color": GREY, "size": 14}),
     ("Без окна (проверка):  --no-window", {"color": GREY, "size": 14}),
 ], size=14)
 
 card(s, 6.85, 1.55, 5.95, 5.35, fill=WHITE, line=TEAL)
-text(s, 7.1, 1.7, 5.5, 0.5, ["Что такое LIVE_OCC.py?"], size=19, bold=True, color=TEAL_D)
+text(s, 7.1, 1.7, 5.5, 0.5, ["Что такое app.py?"], size=19, bold=True, color=TEAL_D)
 text(s, 7.1, 2.2, 5.5, 4.4, [
     "Это «живой» шахматный судья. Он смотрит на настоящую доску",
     "через камеру и сам понимает, какой ход был сделан.",

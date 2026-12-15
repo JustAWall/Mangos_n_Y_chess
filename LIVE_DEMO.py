@@ -3,7 +3,7 @@
 Left: the camera view (with the auto-detected board quad).
 Right: the referee's board, updated after every half-move, with the SAN tail.
 
-The detection mirrors the interactive LIVE_OCC flow: detect+lock the board
+The detection mirrors the interactive app flow: detect+lock the board
 once, then for every "SPACE press" take a temporal-median snapshot and feed it
 to the reference State (ECC-aligned change map + unique legal move).
 """
@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 import board_find as BF
-import LIVE_OCC as L
+import app as L
 
 
 def load_frames(src):
