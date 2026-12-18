@@ -45,13 +45,13 @@ python-chess: король под шахом, фигура ходит не по 
 другие фигуры, рокировка/взятие на проходе и т.д. Если ход нелегален —
 объясняется причина.
 ### КАК ЗАПУСКАТЬ
-Windows:
+## Windows:
 py app.py                 для вебки
 py app.py --cam 1         если другая камера
-macOS:
+## macOS:
 python3 app.py
 python3 app.py --cam 1
-Linux:
+## Linux:
 python3 app.py
 python3 app.py --cam 1
 ЕСЛИ КАМЕРУ НЕ НАХОДИТ, ПОПРОБУЙТЕ ПОДСТАВЛЯТЬ ДРУГИЕ ЗНАЧЕНИЯ (--cam 2, --cam 3 ,--cam 4 итд)
